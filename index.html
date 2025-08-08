@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ambient Pocket Scanner — phone-friendly, permission‑aware</title>
+<meta name="description" content="A privacy-first, phone-friendly page that surfaces ambient/public data your browser can access: network, battery, motion/orientation, light (if supported), geolocation (opt-in), timezone, locale, hardware hints, and more. No server required." />
+<style>
+  :root{
+    --bg:#0f1324; --panel:#151a2f; --ink:#e8ecff; --muted:#aab2ff90; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --line:#26315b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#0c1022,#11162e);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial}
+  header{position:sticky;top:0;z-index:5;background:rgba(15,19,36,.85);backdrop-filter:saturate(120%) blur(6px);border-bottom:1px solid var(--line)}
+  .wrap{max-width:980px;margin:0 auto;padding:1rem}
+  h1{margin:.2rem 0 .2rem;font-size:1.1rem}
+  main{max-width:980px;margin:1rem auto;padding:0 1rem;display:grid;grid-template-columns:1fr;gap:.9rem}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:.9rem}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  @media (max-width:720px){.row{grid-template-columns:1fr}}
+  .k{color:#9fb0ff}
+  .muted{color:var(--muted)}
+  button{background:#223067;border:1px solid #334186;color:#fff;border-radius:10px;padding:.5rem .75rem;cursor:pointer}
+  button[disabled]{opacity:.5;cursor:not-allowed}
+  .pill{display:inline-flex;align-items:center;gap:.35rem;border:1px solid #334186;background:#0f1639;padding:.25rem .6rem;border-radius:999px;font-size:.85rem}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+  code{background:#0b1026;border:1px solid #1f2a58;border-radius:8px;padding:.15rem .35rem}
+  pre{white-space:pre-wrap;word-break:break-word;background:#0b1026;border:1px solid #1f2a58;border-radius:8px;padding:.6rem;max-height:260px;overflow:auto}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+  @media (max-width:700px){.grid{grid-template-columns:1fr}}
+  .kv{display:flex;justify-content:space-between;gap:.8rem;border:1px dashed #26315b;padding:.5rem .6rem;border-radius:10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>📱 Ambient Pocket Scanner <span class="pill muted">client‑only</span></h1>
+    <div class="muted">Shows **public/permissioned** data your phone’s browser can access. Nothing is sent to a server. Opt‑in controls below.</div>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Quick facts</h2>
+    <div class="grid" id="quickFacts"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Network & device hints</h2>
+    <div class="grid" id="netFacts"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Battery (opt‑in)</h2>
+    <div class="grid" id="batteryFacts"></div>
+    <div class="muted" style="margin-top:.4rem">The Battery Status API is deprecated in many browsers. If your browser supports it, we’ll show current level and charging state.</div>
+    <div style="margin-top:.6rem"><button id="btnBattery">Check battery</button></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Motion & Orientation (opt‑in)</h2>
+    <div class="grid" id="motionFacts"></div>
+    <div style="display:flex;gap:.5rem;margin-top:.6rem">
+      <button id="btnMotion">Enable device motion</button>
+      <button id="btnOrient">Enable orientation</button>
+    </div>
+    <div class="muted" style="margin-top:.4rem">iOS requires a user gesture to allow motion/orientation. Android Chrome usually works after a tap.</div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Ambient light (if supported)</h2>
+    <div id="lightFacts" class="grid"></div>
+    <div style="margin-top:.6rem"><button id="btnLight">Try ambient light</button></div>
+    <div class="muted" style="margin-top:.4rem">Ambient Light Sensor is behind flags on many browsers; if unavailable, we’ll say so.</div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Geolocation (opt‑in)</h2>
+    <div id="geoFacts" class="grid"></div>
+    <div style="margin-top:.6rem">
+      <button id="btnGeo">Get location</button>
+      <label class="pill" style="margin-left:.5rem"><input type="checkbox" id="chkWatch"> watch position</label>
+    </div>
+    <div class="muted" style="margin-top:.4rem">We ask the browser for your coordinates. Accuracy depends on device sensors and permissions. Nothing leaves your phone.</div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Export snapshot</h2>
+    <div class="muted">Download a JSON snapshot of all values shown on this page.</div>
+    <div style="margin-top:.6rem;display:flex;gap:.6rem"><button id="btnExport">Download JSON</button><span id="exportStatus" class="pill"></span></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:.1rem 0 .5rem">Raw dump (debug)</h2>
+    <pre id="dump">—</pre>
+  </section>
+</main>
+
+<script>
+// Utility
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, txt) => { const d=document.createElement(tag); if(cls) d.className=cls; if(txt!=null) d.textContent=txt; return d; };
+const kv = (k,v) => { const d=el('div','kv'); const l=el('span','k',k); const r=el('span',null,String(v)); d.append(l,r); return d; };
+const fmtBytes = (n)=> n<1024? n+' B' : n<1048576? (n/1024).toFixed(1)+' KB' : (n/1048576).toFixed(2)+' MB';
+
+const state = {
+  quick:{}, net:{}, battery:{}, motion:{}, orient:{}, light:{}, geo:{},
+};
+
+function renderFacts(id, obj){
+  const box = $('#'+id);
+  box.innerHTML='';
+  Object.entries(obj).forEach(([k,v])=> box.appendChild(kv(k, v)) );
+}
+
+function updateDump(){ $('#dump').textContent = JSON.stringify(state, null, 2); }
+
+// Quick facts (no permission)
+(function(){
+  const nav = navigator; const scr = screen; const d = new Date();
+  state.quick = {
+    'Time (local)': d.toString(),
+    'Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown',
+    'Locale': navigator.language,
+    'User agent': nav.userAgent,
+    'Platform': nav.platform,
+    'Viewport': `${window.innerWidth}×${window.innerHeight}`,
+    'Screen': `${scr.width}×${scr.height} @${window.devicePixelRatio}x`,
+    'Hardware threads': nav.hardwareConcurrency || 'n/a',
+    'Device memory (GB)': nav.deviceMemory || 'n/a',
+    'Touch capable': 'ontouchstart' in window,
+  };
+  renderFacts('quickFacts', state.quick); updateDump();
+})();
+
+// Network info (no special permission)
+(function(){
+  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  state.net = {
+    'Online': navigator.onLine,
+    'Effective type': c?.effectiveType || 'n/a',
+    'Downlink (Mbps)': c?.downlink || 'n/a',
+    'RTT (ms)': c?.rtt || 'n/a',
+    'Save data': c?.saveData || false,
+  };
+  renderFacts('netFacts', state.net); updateDump();
+  ['online','offline'].forEach(ev=> window.addEventListener(ev, ()=>{ state.net.Online = navigator.onLine; renderFacts('netFacts', state.net); updateDump(); }));
+  if(c){ ['change'].forEach(ev=> c.addEventListener(ev, ()=>{ state.net['Effective type']=c.effectiveType; state.net['Downlink (Mbps)']=c.downlink; state.net['RTT (ms)']=c.rtt; renderFacts('netFacts', state.net); updateDump(); })); }
+})();
+
+// Battery (opt in)
+$('#btnBattery').addEventListener('click', async ()=>{
+  try{
+    if(!navigator.getBattery){ state.battery = { supported:false, note:'Battery API not supported' }; }
+    else{
+      const b = await navigator.getBattery();
+      const fill = ()=>{
+        state.battery = {
+          supported:true,
+          level: Math.round(b.level*100)+'%',
+          charging: b.charging,
+          chargingTime: b.chargingTime,
+          dischargingTime: b.dischargingTime
+        };
+        renderFacts('batteryFacts', state.battery); updateDump();
+      };
+      fill();
+      ['chargingchange','levelchange','chargingtimechange','dischargingtimechange'].forEach(e=> b.addEventListener(e, fill));
+    }
+  }catch(err){ state.battery = { error: String(err) }; }
+  renderFacts('batteryFacts', state.battery); updateDump();
+});
+
+// Motion
+$('#btnMotion').addEventListener('click', async ()=>{
+  try{
+    // iOS 13+ needs permission API
+    if(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function'){
+      const p = await DeviceMotionEvent.requestPermission(); if(p !== 'granted') throw new Error('permission denied');
+    }
+    const handler = (e)=>{
+      state.motion = {
+        accX: e.acceleration?.x?.toFixed(3),
+        accY: e.acceleration?.y?.toFixed(3),
+        accZ: e.acceleration?.z?.toFixed(3),
+        rotAlpha: e.rotationRate?.alpha?.toFixed(3),
+        rotBeta: e.rotationRate?.beta?.toFixed(3),
+        rotGamma: e.rotationRate?.gamma?.toFixed(3)
+      };
+      renderFacts('motionFacts', state.motion); updateDump();
+    };
+    window.addEventListener('devicemotion', handler);
+  }catch(err){ state.motion = { error:String(err) }; renderFacts('motionFacts', state.motion); updateDump(); }
+});
+
+// Orientation
+$('#btnOrient').addEventListener('click', async ()=>{
+  try{
+    if(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      const p = await DeviceOrientationEvent.requestPermission(); if(p !== 'granted') throw new Error('permission denied');
+    }
+    const handler = (e)=>{
+      state.orient = {
+        alpha: e.alpha?.toFixed(1),
+        beta: e.beta?.toFixed(1),
+        gamma: e.gamma?.toFixed(1),
+        absolute: !!e.absolute
+      };
+      renderFacts('motionFacts', Object.assign({}, state.motion, state.orient)); updateDump();
+    };
+    window.addEventListener('deviceorientation', handler);
+  }catch(err){ state.orient = { error:String(err) }; renderFacts('motionFacts', state.orient); updateDump(); }
+});
+
+// Ambient light
+$('#btnLight').addEventListener('click', async ()=>{
+  try{
+    if('AmbientLightSensor' in window){
+      const sensor = new AmbientLightSensor();
+      sensor.addEventListener('reading', ()=>{
+        state.light = { lux: sensor.illuminance };
+        renderFacts('lightFacts', state.light); updateDump();
+      });
+      sensor.addEventListener('error', (e)=>{ state.light = { error: e.error?.message||'sensor error' }; renderFacts('lightFacts', state.light); updateDump(); });
+      sensor.start();
+    } else if('ondevicelight' in window){
+      window.addEventListener('devicelight',(e)=>{ state.light={ lux: e.value }; renderFacts('lightFacts', state.light); updateDump(); });
+    } else {
+      state.light = { supported:false, note:'Ambient Light not available' };
+      renderFacts('lightFacts', state.light); updateDump();
+    }
+  }catch(err){ state.light = { error:String(err) }; renderFacts('lightFacts', state.light); updateDump(); }
+});
+
+// Geolocation
+let geoWatchId = null;
+$('#btnGeo').addEventListener('click', ()=>{
+  if(!('geolocation' in navigator)){
+    state.geo = { supported:false, note:'Geolocation not available' };
+    renderFacts('geoFacts', state.geo); updateDump();
+    return;
+  }
+  const opts = { enableHighAccuracy:true, maximumAge: 10000, timeout: 15000 };
+  const success = (pos)=>{
+    const { latitude, longitude, accuracy, altitude, heading, speed } = pos.coords;
+    state.geo = { time: new Date(pos.timestamp).toLocaleString(), latitude, longitude, accuracy, altitude, heading, speed };
+    renderFacts('geoFacts', state.geo); updateDump();
+  };
+  const error = (err)=>{ state.geo = { error: err.message }; renderFacts('geoFacts', state.geo); updateDump(); };
+  if($('#chkWatch').checked){
+    if(geoWatchId!=null) navigator.geolocation.clearWatch(geoWatchId);
+    geoWatchId = navigator.geolocation.watchPosition(success, error, opts);
+  } else {
+    navigator.geolocation.getCurrentPosition(success, error, opts);
+  }
+});
+
+// Export snapshot
+$('#btnExport').addEventListener('click', ()=>{
+  try{
+    const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'ambient-snapshot.json'; a.click(); setTimeout(()=> URL.revokeObjectURL(url), 1500);
+    $('#exportStatus').textContent = 'Saved';
+    setTimeout(()=> $('#exportStatus').textContent='', 2000);
+  }catch(err){ $('#exportStatus').textContent='Error'; console.error(err); }
+});
+</script>
+</body>
+</html>
